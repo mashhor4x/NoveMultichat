@@ -1,0 +1,120 @@
+uniform float4x4 ViewProj;
+
+uniform float2 size;
+uniform float4 color1;
+uniform float4 color2;
+uniform float border_width;
+uniform float radius;
+uniform float glow_size;
+uniform float glow_strength;
+uniform int shape;
+uniform float time;
+uniform float speed;
+uniform int animate;
+
+uniform float4 fill_color;
+uniform float fill_radius;
+
+struct VertInOut {
+	float4 pos : POSITION;
+	float2 uv : TEXCOORD0;
+};
+
+VertInOut VSDefault(VertInOut vert_in)
+{
+	VertInOut vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv = vert_in.uv;
+	return vert_out;
+}
+
+float sd_round_box(float2 p, float2 b, float r)
+{
+	float2 q = abs(p) - b + r;
+	return length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float sd_shape(float2 p, float2 b)
+{
+	float2 q = abs(p);
+	if (shape == 1) { /* sharp */
+		return sd_round_box(p, b, 0.0);
+	} else if (shape == 2) { /* circle / ellipse */
+		float2 n = q / b;
+		return (length(n) - 1.0) * min(b.x, b.y);
+	} else if (shape == 3) { /* pill */
+		return sd_round_box(p, b, min(b.x, b.y));
+	} else if (shape == 4) { /* bevel */
+		float bev = max(radius, 8.0);
+		float d = max(q.x - b.x, q.y - b.y);
+		float diag = (q.x - b.x) + (q.y - b.y) + bev;
+		return max(d, diag * 0.7071);
+	} else if (shape == 5) { /* hex */
+		float2 n = normalize(float2(b.y, b.x * 0.5));
+		float off = n.x * b.x;
+		float d_edge = dot(n, q) - off;
+		return max(q.y - b.y, d_edge);
+	}
+	/* rounded */
+	return sd_round_box(p, b, min(radius, min(b.x, b.y)));
+}
+
+float4 grad_color(float2 p)
+{
+	float g = (p.x + p.y) / (size.x + size.y) + 0.5;
+	if (animate == 1)
+		g += time * speed;
+	g = frac(g);
+	float tri = abs(2.0 * g - 1.0);
+	return lerp(color1, color2, tri);
+}
+
+float4 PSFrame(VertInOut vert_in) : TARGET
+{
+	float2 p = vert_in.uv * size - size * 0.5;
+	float2 b = size * 0.5 - glow_size - 1.0;
+	float d = sd_shape(p, b);
+
+	float4 col = grad_color(p);
+	float a = 0.0;
+
+	if (d <= 0.0) {
+		/* inside outer edge: border band then transparent center */
+		a = 1.0 - smoothstep(0.0, 1.5, d + border_width);
+	} else if (glow_size > 0.5) {
+		a = exp(-d / max(glow_size * 0.5, 1.0)) * glow_strength;
+	}
+
+	return float4(col.rgb, col.a * a);
+}
+
+float4 PSFill(VertInOut vert_in) : TARGET
+{
+	float2 p = vert_in.uv * size - size * 0.5;
+	float2 b = size * 0.5 - 1.0;
+	float r = min(fill_radius, min(b.x, b.y));
+	float d = sd_round_box(p, b, r);
+	float a = 1.0 - smoothstep(-1.0, 0.5, d);
+	/* gradient outline on the pill */
+	float edge = 1.0 - smoothstep(0.0, 2.5, abs(d + 2.0));
+	float4 col = lerp(fill_color, grad_color(p * 4.0), edge);
+	return float4(col.rgb, col.a * a);
+}
+
+technique Frame
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader = PSFrame(vert_in);
+	}
+}
+
+technique Fill
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader = PSFill(vert_in);
+	}
+}
