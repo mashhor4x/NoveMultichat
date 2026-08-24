@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cam Frame Overlay</title>
+<style>
+  :root{
+    --c1:#9146FF;
+    --c2:#00e5ff;
+    --bw:6px;
+    --radius:24px;
+    --glow:12px;
+    --badge-bg:rgba(10,10,14,.85);
+    --badge-text:#ffffff;
+    --badge-size:18px;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;background:transparent;overflow:hidden;font-family:'Segoe UI',Tahoma,sans-serif}
+
+  .wrap{position:relative;width:100%;height:100%;padding:calc(var(--bw) + var(--glow))}
+
+  .frame{
+    position:absolute;
+    inset:calc(var(--glow));
+    border-radius:var(--radius);
+    padding:var(--bw);
+    background:linear-gradient(var(--angle,45deg),var(--c1),var(--c2),var(--c1));
+    background-size:300% 300%;
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;
+    mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    mask-composite:exclude;
+  }
+  .frame.glow{filter:drop-shadow(0 0 var(--glow) var(--c1))}
+  .frame.animated{animation:gradmove 6s linear infinite}
+  @keyframes gradmove{
+    0%{background-position:0% 50%}
+    50%{background-position:100% 50%}
+    100%{background-position:0% 50%}
+  }
+
+  /* shapes */
+  .shape-rounded .frame{border-radius:var(--radius)}
+  .shape-sharp .frame{border-radius:0}
+  .shape-circle .frame{border-radius:50%}
+  .shape-pill .frame{border-radius:9999px}
+  .shape-bevel .frame{
+    border-radius:0;
+    clip-path:polygon(8% 0,92% 0,100% 12%,100% 88%,92% 100%,8% 100%,0 88%,0 12%);
+  }
+  .shape-hex .frame{
+    border-radius:0;
+    clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
+  }
+
+  /* social badge */
+  .badge{
+    position:absolute;
+    display:flex;align-items:center;gap:.5em;
+    background:var(--badge-bg);
+    color:var(--badge-text);
+    font-size:var(--badge-size);
+    font-weight:600;
+    padding:.35em .9em .35em .6em;
+    border-radius:9999px;
+    border:2px solid var(--c1);
+    box-shadow:0 0 10px rgba(0,0,0,.5);
+    white-space:nowrap;
+    opacity:0;
+    transition:opacity .6s ease, transform .6s ease;
+    transform:translateY(8px);
+    z-index:5;
+  }
+  .badge.show{opacity:1;transform:translateY(0)}
+  .badge svg{width:1.35em;height:1.35em;flex:none}
+
+  .pos-bottom-left{left:calc(var(--glow) + 14px);bottom:calc(var(--glow) + 10px)}
+  .pos-bottom-right{right:calc(var(--glow) + 14px);bottom:calc(var(--glow) + 10px)}
+  .pos-top-left{left:calc(var(--glow) + 14px);top:calc(var(--glow) + 10px)}
+  .pos-top-right{right:calc(var(--glow) + 14px);top:calc(var(--glow) + 10px)}
+  .pos-bottom-center{left:50%;bottom:calc(var(--glow) + 10px);transform:translateX(-50%) translateY(8px)}
+  .pos-bottom-center.show{transform:translateX(-50%) translateY(0)}
+
+  /* name label */
+  .label{
+    position:absolute;
+    top:calc(var(--glow) - 2px);
+    left:50%;transform:translateX(-50%);
+    background:linear-gradient(90deg,var(--c1),var(--c2));
+    color:#fff;font-weight:700;font-size:var(--badge-size);
+    padding:.2em 1.2em;border-radius:0 0 14px 14px;
+    box-shadow:0 2px 8px rgba(0,0,0,.4);
+    z-index:5;
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="frame" id="frame"></div>
+  <div class="label" id="label" style="display:none"></div>
+  <div class="badge" id="badge"></div>
+</div>
+<script>
+const ICONS = {
+  twitch:'<svg viewBox="0 0 24 24" fill="#9146FF"><path d="M2.149 0 .537 4.119v16.836h5.731V24h3.224l3.045-3.045h4.657l6.269-6.269V0H2.149zm19.164 13.612-3.582 3.582h-5.731l-3.045 3.045v-3.045H4.657V2.149h16.656v11.463zM17.09 5.731v6.262h-2.149V5.731h2.149zm-5.731 0v6.262H9.209V5.731h2.15z"/></svg>',
+  kick:'<svg viewBox="0 0 24 24" fill="#53FC18"><path d="M1 1h8v6h2V5h2V3h2V1h8v8h-2v2h-2v2h2v2h2v8h-8v-2h-2v-2h-2v2H9v6H1z" transform="scale(0.92) translate(1,1)"/></svg>',
+  tiktok:'<svg viewBox="0 0 24 24" fill="#ffffff"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>',
+  youtube:'<svg viewBox="0 0 24 24" fill="#FF0000"><path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.5 3.55 12 3.55 12 3.55s-7.5 0-9.38.5A3.02 3.02 0 0 0 .5 6.19C0 8.07 0 12 0 12s0 3.93.5 5.81a3.02 3.02 0 0 0 2.12 2.14c1.88.5 9.38.5 9.38.5s7.5 0 9.38-.5a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.81zM9.55 15.57V8.43L15.82 12l-6.27 3.57z"/></svg>',
+  instagram:'<svg viewBox="0 0 24 24" fill="#E4405F"><path d="M12 2.16c3.2 0 3.58.01 4.85.07 3.25.15 4.77 1.69 4.92 4.92.06 1.27.07 1.65.07 4.85s-.01 3.58-.07 4.85c-.15 3.23-1.66 4.77-4.92 4.92-1.27.06-1.64.07-4.85.07s-3.58-.01-4.85-.07c-3.26-.15-4.77-1.7-4.92-4.92C2.17 15.58 2.16 15.2 2.16 12s.01-3.58.07-4.85C2.38 3.92 3.9 2.38 7.15 2.23 8.42 2.17 8.8 2.16 12 2.16zM12 0C8.74 0 8.33.01 7.05.07 2.7.27.27 2.69.07 7.05.01 8.33 0 8.74 0 12s.01 3.67.07 4.95c.2 4.36 2.62 6.78 6.98 6.98C8.33 23.99 8.74 24 12 24s3.67-.01 4.95-.07c4.35-.2 6.78-2.62 6.98-6.98.06-1.28.07-1.69.07-4.95s-.01-3.67-.07-4.95C23.73 2.7 21.31.27 16.95.07 15.67.01 15.26 0 12 0zm0 5.84A6.16 6.16 0 1 0 18.16 12 6.16 6.16 0 0 0 12 5.84zM12 16a4 4 0 1 1 4-4 4 4 0 0 1-4 4zm6.4-11.85a1.44 1.44 0 1 0 1.44 1.44 1.44 1.44 0 0 0-1.44-1.44z"/></svg>',
+  x:'<svg viewBox="0 0 24 24" fill="#ffffff"><path d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.41l-5.8-7.58-6.64 7.58H.47l8.6-9.83L0 1.15h7.59l5.24 6.93zM17.61 20.64h2.04L6.49 3.24H4.3z"/></svg>',
+  discord:'<svg viewBox="0 0 24 24" fill="#5865F2"><path d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.44.87-.6 1.25a18.3 18.3 0 0 0-5.5 0 12.6 12.6 0 0 0-.61-1.25.08.08 0 0 0-.08-.04 19.7 19.7 0 0 0-4.88 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.05 19.9 19.9 0 0 0 6 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.22-2a.08.08 0 0 0-.04-.1 13 13 0 0 1-1.87-.9.08.08 0 0 1-.01-.13c.13-.09.25-.19.37-.29a.07.07 0 0 1 .08 0 14.2 14.2 0 0 0 12.06 0 .07.07 0 0 1 .08 0c.12.1.25.2.37.3a.08.08 0 0 1 0 .12 12.3 12.3 0 0 1-1.88.89.08.08 0 0 0-.04.11c.36.7.77 1.36 1.22 1.99a.08.08 0 0 0 .08.03 19.8 19.8 0 0 0 6.03-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03zM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42s.95-2.42 2.15-2.42c1.22 0 2.18 1.1 2.16 2.42 0 1.34-.94 2.42-2.16 2.42z"/></svg>'
+};
+const NAMES = {twitch:'Twitch',kick:'Kick',tiktok:'TikTok',youtube:'YouTube',instagram:'Instagram',x:'X',discord:'Discord'};
+
+const p = new URLSearchParams(location.search);
+const root = document.documentElement.style;
+const get = (k,d)=>p.get(k)??d;
+
+root.setProperty('--c1','#'+get('c1','9146FF').replace('#',''));
+root.setProperty('--c2','#'+get('c2','00e5ff').replace('#',''));
+root.setProperty('--bw',get('bw','6')+'px');
+root.setProperty('--radius',get('radius','24')+'px');
+root.setProperty('--glow',get('glow','12')+'px');
+root.setProperty('--badge-size',get('bsize','18')+'px');
+root.setProperty('--badge-bg',get('bbg','rgba(10,10,14,.85)'));
+
+const wrap=document.getElementById('wrap');
+wrap.classList.add('shape-'+get('shape','rounded'));
+
+const frame=document.getElementById('frame');
+if(get('anim','1')==='1') frame.classList.add('animated');
+if(get('glowOn','1')==='1') frame.classList.add('glow');
+
+const label=document.getElementById('label');
+const name=get('name','');
+if(name){label.textContent=name;label.style.display='block';}
+
+// socials param: socials=twitch:username,kick:username,tiktok:@user
+const badge=document.getElementById('badge');
+badge.classList.add('pos-'+get('pos','bottom-left'));
+const socials=(get('socials','')||'').split(',').map(s=>s.trim()).filter(Boolean)
+  .map(s=>{const i=s.indexOf(':');return i<0?null:{platform:s.slice(0,i).toLowerCase(),handle:s.slice(i+1)};})
+  .filter(s=>s&&ICONS[s.platform]);
+const interval=Math.max(3,parseInt(get('rotate','6'),10))*1000;
+
+let idx=0;
+function showBadge(){
+  if(!socials.length){badge.style.display='none';return;}
+  const s=socials[idx%socials.length];
+  badge.innerHTML=ICONS[s.platform]+'<span>'+s.handle.replace(/</g,'&lt;')+'</span>';
+  badge.classList.add('show');
+  idx++;
+  if(socials.length>1){
+    setTimeout(()=>{badge.classList.remove('show');setTimeout(showBadge,650);},interval-650);
+  }
+}
+showBadge();
+</script>
+</body>
+</html>
